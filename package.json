@@ -1,0 +1,28 @@
+{
+  "name": "movievibe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Десктопное приложение для потокового просмотра кино через BitTorrent",
+  "workspaces": [
+    "packages/server",
+    "packages/web",
+    "packages/desktop"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev --workspace @movievibe/server",
+    "dev:web": "npm run dev --workspace @movievibe/web",
+    "dev:desktop": "concurrently -n server,web,shell -c cyan,magenta,yellow \"npm:dev:server\" \"npm:dev:web\" \"npm:dev:shell\"",
+    "dev:shell": "wait-on tcp:5173 && npm run dev --workspace @movievibe/desktop",
+    "build": "npm run build --workspace @movievibe/web",
+    "start": "npm run start --workspace @movievibe/server",
+    "dist": "npm run build && npm run dist --workspace @movievibe/desktop"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "wait-on": "^8.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

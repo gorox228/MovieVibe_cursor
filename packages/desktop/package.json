@@ -1,0 +1,75 @@
+{
+  "name": "@movievibe/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron-оболочка MovieVibe",
+  "author": "MovieVibe",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "dev": "electron .",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "@movievibe/server": "*"
+  },
+  "devDependencies": {
+    "electron": "36.9.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "app.movievibe.desktop",
+    "productName": "MovieVibe",
+    "electronVersion": "36.9.5",
+    "npmRebuild": false,
+    "nodeGypRebuild": false,
+    "executableName": "MovieVibe",
+    "copyright": "Copyright © 2026 MovieVibe",
+    "extraMetadata": {
+      "name": "movievibe"
+    },
+    "directories": {
+      "output": "../../release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      {
+        "from": "../server",
+        "to": "node_modules/@movievibe/server",
+        "filter": ["src/**", "package.json"]
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "../web/dist",
+        "to": "web/dist"
+      }
+    ],
+    "asarUnpack": [
+      "**/*.node",
+      "**/node_modules/@movievibe/server/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.entertainment"
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "AudioVideo"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    }
+  }
+}
