@@ -5,5 +5,7 @@ release/
 .env.local
 *.log
 .DS_Store
-data/
-downloads/
+# Runtime data/download dirs at repo root only — must not match source dirs like
+# packages/web/src/data, which caused the mock-catalog module to be dropped from git.
+/data/
+/downloads/
