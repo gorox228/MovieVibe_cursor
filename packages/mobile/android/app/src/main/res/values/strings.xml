@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MovieVibe</string>
+    <string name="title_activity_main">MovieVibe</string>
+    <string name="package_name">com.movievibe.app</string>
+    <string name="custom_url_scheme">com.movievibe.app</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Сервер MovieVibe запускается пользователем в своей локальной сети и почти
+    всегда доступен по http://, а не https://. Начиная с Android 9 такой трафик
+    блокируется по умолчанию, поэтому cleartext разрешён явно.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

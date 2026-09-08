@@ -14,8 +14,12 @@ import {
   IconVolume,
   IconVolumeMute
 } from '../components/PlayerIcons'
-import { api, onlineSubtitleUrl, streamUrl, subtitleUrl, transcodeUrl } from '../lib/api'
+import { api, API_IS_REMOTE, onlineSubtitleUrl, streamUrl, subtitleUrl, transcodeUrl } from '../lib/api'
 import { formatBytes, formatDuration, formatSpeed } from '../lib/format'
+import { useDeviceMode } from '../lib/device-mode'
+import { allowScreenSleep, keepScreenOn, registerBackHandler } from '../lib/native'
+import { focusFirstIn, moveFocus } from '../lib/spatial-nav'
+import { usePlayerGestures } from '../lib/use-player-gestures'
 import {
   collectPlaySources,
   currentHint,
@@ -36,8 +40,13 @@ import { trackMetric } from '../lib/metrics'
 import type { MediaType, TorrentFile } from '../lib/types'
 
 const SEEK_STEP = 10
+/** Пультом удобнее прыгать крупнее, чем мышью. */
+const TV_SEEK_STEP = 30
 const SAVE_EVERY_MS = 5000
 const IDLE_MS = 2800
+
+/** Медиа-кнопки пульта приходят в WebView отдельными key-значениями. */
+const MEDIA_PLAY_PAUSE = new Set(['MediaPlayPause', 'MediaPlay', 'MediaPause'])
 
 type PlayMode = 'direct' | 'remux' | 'h264'
 
@@ -63,8 +72,12 @@ export function PlayerPage() {
   const resumeSeason = searchParams.get('season') ? Number(searchParams.get('season')) : null
   const resumeEpisode = searchParams.get('episode') ? Number(searchParams.get('episode')) : null
 
+  const { isTV, isMobile, isTouch } = useDeviceMode()
+  const seekStep = isTV ? TV_SEEK_STEP : SEEK_STEP
+
   const videoRef = useRef<HTMLVideoElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
+  const controlsRef = useRef<HTMLDivElement>(null)
   const idleTimer = useRef<number | null>(null)
   const initialAt = Number(searchParams.get('at') || 0)
   const resumeAt = useRef<number | null>(initialAt > 1 ? initialAt : null)
@@ -88,6 +101,11 @@ export function PlayerPage() {
   const [armed, setArmed] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [activeHash, setActiveHash] = useState(infoHash)
+  // Программная «яркость»: системную из WebView не подкрутить, поэтому затемняем картинку.
+  const [brightness, setBrightness] = useState(1)
+  // Пока фокус пультом внутри панели управления, прятать её нельзя.
+  const [controlsFocused, setControlsFocused] = useState(false)
+  const [subtitleTrackSrc, setSubtitleTrackSrc] = useState<string | null>(null)
   const posRef = useRef(0)
   const startedAt = useRef(Date.now())
   const trackedPlay = useRef(false)
@@ -664,15 +682,99 @@ export function PlayerPage() {
     video.muted = muted
   }, [volume, muted])
 
+  const controlsHidden = idle && playing && !controlsFocused
+
+  /** Показывает панель и переводит на неё фокус — вход в «режим пульта». */
+  const revealControls = useCallback(() => {
+    markActive()
+    setControlsFocused(true)
+    window.setTimeout(() => {
+      if (controlsRef.current && !controlsRef.current.contains(document.activeElement)) {
+        focusFirstIn(controlsRef.current)
+      }
+    }, 0)
+  }, [markActive])
+
+  /** Возвращает фокус на видео и отпускает панель. */
+  const dismissControls = useCallback(() => {
+    setControlsFocused(false)
+    if (controlsRef.current?.contains(document.activeElement)) {
+      ;(document.activeElement as HTMLElement).blur()
+    }
+    setIdle(true)
+  }, [])
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return
+
+      // Медиа-кнопки пульта работают в любом состоянии оверлея.
+      if (MEDIA_PLAY_PAUSE.has(event.key)) {
+        event.preventDefault()
+        markActive()
+        togglePlay()
+        return
+      }
+      if (event.key === 'MediaFastForward' || event.key === 'MediaTrackNext') {
+        event.preventDefault()
+        markActive()
+        seekTo(displayTime + seekStep)
+        return
+      }
+      if (event.key === 'MediaRewind' || event.key === 'MediaTrackPrevious') {
+        event.preventDefault()
+        markActive()
+        seekTo(displayTime - seekStep)
+        return
+      }
+      if (event.key === 'MediaStop') {
+        event.preventDefault()
+        leave()
+        return
+      }
+
+      const inControls = Boolean(controlsRef.current?.contains(event.target as Node))
+
+      if (isTV) {
+        // Пока фокус в панели — стрелки двигают фокус между кнопками,
+        // иначе перематывают и регулируют громкость.
+        if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          if (inControls) {
+            if (event.key === 'ArrowUp' && !moveFocus('up', controlsRef.current ?? document)) dismissControls()
+            else if (event.key === 'ArrowDown') moveFocus('down', controlsRef.current ?? document)
+          } else {
+            revealControls()
+          }
+          return
+        }
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault()
+          const direction = event.key === 'ArrowRight' ? 1 : -1
+          if (inControls) moveFocus(direction > 0 ? 'right' : 'left', controlsRef.current ?? document)
+          else {
+            markActive()
+            seekTo(displayTime + direction * seekStep)
+          }
+          return
+        }
+        if (event.key === 'Enter') {
+          // Внутри панели Enter должен нажимать кнопку, а не ставить на паузу.
+          if (inControls) return
+          event.preventDefault()
+          markActive()
+          togglePlay()
+          return
+        }
+      }
+
       if (
         event.target instanceof HTMLButtonElement &&
         (event.key === ' ' || event.key === 'Enter')
       ) {
         return
       }
+
       switch (event.key) {
         case ' ':
         case 'k':
@@ -680,10 +782,10 @@ export function PlayerPage() {
           togglePlay()
           break
         case 'ArrowRight':
-          seekTo(displayTime + SEEK_STEP)
+          seekTo(displayTime + seekStep)
           break
         case 'ArrowLeft':
-          seekTo(displayTime - SEEK_STEP)
+          seekTo(displayTime - seekStep)
           break
         case 'ArrowUp':
           setVolume((value) => clamp(value + 0.05, 0, 1))
@@ -701,7 +803,11 @@ export function PlayerPage() {
           togglePip()
           break
         case 'Escape':
-          if (!document.fullscreenElement) leave()
+        case 'Backspace':
+          if (document.fullscreenElement) break
+          // Первый «Назад» прячет оверлей, второй возвращает в каталог.
+          if (controlsFocused) dismissControls()
+          else leave()
           break
         default:
           break
@@ -709,7 +815,50 @@ export function PlayerPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [displayTime, leave, seekTo, toggleFullscreen, togglePip, togglePlay])
+  }, [
+    controlsFocused,
+    dismissControls,
+    displayTime,
+    isTV,
+    leave,
+    markActive,
+    revealControls,
+    seekStep,
+    seekTo,
+    toggleFullscreen,
+    togglePip,
+    togglePlay
+  ])
+
+  // Аппаратная кнопка «Назад» на пульте и на телефоне.
+  useEffect(
+    () =>
+      registerBackHandler(() => {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen()
+          return true
+        }
+        if (controlsFocused) {
+          dismissControls()
+          return true
+        }
+        leave()
+        return true
+      }),
+    [controlsFocused, dismissControls, leave]
+  )
+
+  // Экран не должен гаснуть во время просмотра.
+  useEffect(() => {
+    if (!playing) {
+      void allowScreenSleep()
+      return
+    }
+    void keepScreenOn()
+    return () => {
+      void allowScreenSleep()
+    }
+  }, [playing])
 
   const videos = live?.files.filter((item) => item.isVideo) ?? []
   const torrentSubs = useMemo(
@@ -738,6 +887,42 @@ export function PlayerPage() {
     setSubtitleId('off')
   }, [infoHash, fileIndex, subSeason, subEpisode])
 
+  /*
+    <track> с чужого origin браузер грузит только в CORS-режиме, а это заставило бы
+    и само видео идти через CORS. В APK сервер всегда чужой, поэтому субтитры
+    выкачиваем обычным fetch и подсовываем плееру blob: с того же origin.
+  */
+  useEffect(() => {
+    const source = activeSubtitle?.src
+    if (!source) {
+      setSubtitleTrackSrc(null)
+      return
+    }
+    if (!API_IS_REMOTE) {
+      setSubtitleTrackSrc(source)
+      return
+    }
+
+    let cancelled = false
+    let objectUrl: string | null = null
+
+    void fetch(source)
+      .then((response) => (response.ok ? response.text() : Promise.reject(new Error(String(response.status)))))
+      .then((text) => {
+        if (cancelled) return
+        objectUrl = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }))
+        setSubtitleTrackSrc(objectUrl)
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleTrackSrc(null)
+      })
+
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [activeSubtitle?.src])
+
   useEffect(() => {
     const video = videoRef.current
     if (!video) return
@@ -760,6 +945,24 @@ export function PlayerPage() {
   const overlayNeeded = Boolean(fatal || bootError || !file || waiting || !armed || switching)
   const ahead = live?.bufferAhead ?? 0
 
+  // Жесты — только там, где есть палец: на ТВ и на десктопе они мешают.
+  const gesturesEnabled = isMobile && isTouch
+  const gestureFeedback = usePlayerGestures({
+    enabled: gesturesEnabled,
+    targetRef: stageRef,
+    seekBy: (seconds) => seekTo(displayTime + seconds),
+    doubleTapSeconds: SEEK_STEP,
+    volume,
+    setVolume: (value) => {
+      setVolume(value)
+      setMuted(false)
+    },
+    brightness,
+    setBrightness,
+    onTap: () => (controlsHidden ? markActive() : setIdle(true)),
+    ignoreSelector: '.player__controls, .player__top'
+  })
+
   const onTimeline = (event: React.MouseEvent<HTMLDivElement>) => {
     if (totalDuration <= 0) return
     const rect = event.currentTarget.getBoundingClientRect()
@@ -779,7 +982,9 @@ export function PlayerPage() {
 
   return (
     <div
-      className={`player${idle && playing ? ' player--idle' : ''}`}
+      className={`player${controlsHidden ? ' player--idle' : ''}`}
+      /* Стрелки на ТВ обрабатывает сам плеер, а не глобальная D-Pad-навигация. */
+      data-spatial-nav="off"
       onMouseMove={markActive}
       onClick={markActive}
     >
@@ -787,8 +992,10 @@ export function PlayerPage() {
         <video
           ref={videoRef}
           className="player__video"
-          onClick={togglePlay}
-          onDoubleClick={toggleFullscreen}
+          style={brightness < 1 ? { filter: `brightness(${brightness.toFixed(2)})` } : undefined}
+          /* На телефоне тапами и двойными тапами управляет usePlayerGestures. */
+          onClick={gesturesEnabled ? undefined : togglePlay}
+          onDoubleClick={gesturesEnabled ? undefined : toggleFullscreen}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
           onWaiting={() => setWaiting(true)}
@@ -823,17 +1030,28 @@ export function PlayerPage() {
           onEnded={() => saveProgress(true)}
           onError={onVideoError}
         >
-          {activeSubtitle ? (
+          {activeSubtitle && subtitleTrackSrc ? (
             <track
               key={activeSubtitle.id}
               kind="subtitles"
-              src={activeSubtitle.src}
+              src={subtitleTrackSrc}
               srcLang={activeSubtitle.lang || 'ru'}
               label={activeSubtitle.label}
               default
             />
           ) : null}
         </video>
+
+        {gestureFeedback ? (
+          <div className="player__gesture" role="status" aria-live="polite">
+            <span className="player__gesture-label">{gestureFeedback.label}</span>
+            {gestureFeedback.kind === 'seek' ? null : (
+              <span className="player__gesture-bar">
+                <span style={{ width: `${Math.round(gestureFeedback.value * 100)}%` }} />
+              </span>
+            )}
+          </div>
+        ) : null}
 
         <div className="player__top">
           <button type="button" className="player__icon" onClick={leave} title="Назад">
@@ -888,7 +1106,15 @@ export function PlayerPage() {
           </div>
         ) : null}
 
-        <div className="player__controls" onPointerDown={markActive}>
+        <div
+          className="player__controls"
+          ref={controlsRef}
+          onPointerDown={markActive}
+          onFocus={() => setControlsFocused(true)}
+          onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node)) setControlsFocused(false)
+          }}
+        >
           <PlayerPicks
             dubs={dubs}
             qualities={qualities}
@@ -955,10 +1181,20 @@ export function PlayerPage() {
             <button type="button" className="player__icon" onClick={togglePlay} title={playing ? 'Пауза' : 'Играть'}>
               {playing ? <IconPause /> : <IconPlay />}
             </button>
-            <button type="button" className="player__icon" onClick={() => seekTo(displayTime - SEEK_STEP)} title="-10 сек">
+            <button
+              type="button"
+              className="player__icon"
+              onClick={() => seekTo(displayTime - seekStep)}
+              title={`-${seekStep} сек`}
+            >
               <IconSeekBack />
             </button>
-            <button type="button" className="player__icon" onClick={() => seekTo(displayTime + SEEK_STEP)} title="+10 сек">
+            <button
+              type="button"
+              className="player__icon"
+              onClick={() => seekTo(displayTime + seekStep)}
+              title={`+${seekStep} сек`}
+            >
               <IconSeekForward />
             </button>
             <span className="player__time">

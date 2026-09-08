@@ -1,13 +1,20 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Shell } from '../components/Shell'
-import { api, apiErrorMessage } from '../lib/api'
+import { ServerPicker } from '../components/ServerPicker'
+import { api, API_IS_REMOTE, apiErrorMessage } from '../lib/api'
 import { MINIMAL_CHROME } from '../lib/catalog'
 import { formatBytes } from '../lib/format'
+import { isNativeApp } from '../lib/native'
+import { DeviceModeControl } from '../components/DeviceModeControl'
 
 function canSelectDownloadDir() {
   return typeof window.movievibeDesktop?.selectDownloadDir === 'function'
 }
+
+// Выбор сервера нужен там, где фронтенд живёт отдельно от бэкенда: APK, а также
+// dev-сборка, открытая по абсолютному адресу.
+const showServerPicker = isNativeApp() || API_IS_REMOTE
 
 export function SettingsPage() {
   const queryClient = useQueryClient()
@@ -483,6 +490,18 @@ export function SettingsPage() {
         </form>
 
         <div className="settings-form">
+          {showServerPicker ? (
+            <fieldset className="settings-block">
+              <legend>Подключение к серверу</legend>
+              <ServerPicker />
+            </fieldset>
+          ) : null}
+
+          <fieldset className="settings-block">
+            <legend>Интерфейс</legend>
+            <DeviceModeControl />
+          </fieldset>
+
           <fieldset className="settings-block">
             <legend>Сервер</legend>
             {runtime ? (

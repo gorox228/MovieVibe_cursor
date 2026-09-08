@@ -13,6 +13,7 @@ import type {
   TitleDetails,
   TorrentInfo
 } from './types'
+import { getServerToken, resolveApiBase } from './server-connection'
 
 export interface OnlineSubtitle {
   id: string
@@ -23,9 +24,24 @@ export interface OnlineSubtitle {
   release?: string
 }
 
-// В Electron фронтенд отдаётся тем же сервером, в dev — через прокси Vite.
-export const API_BASE =
-  (window as unknown as { MOVIEVIBE_API?: string }).MOVIEVIBE_API || '/api'
+// В Electron фронтенд отдаётся тем же сервером, в dev — через прокси Vite,
+// в Android-сборке адрес сервера задаёт пользователь (см. server-connection.ts).
+export const API_BASE = resolveApiBase()
+
+/** Абсолютный адрес API — значит, фронтенд и сервер на разных origin (APK). */
+export const API_IS_REMOTE = /^https?:\/\//i.test(API_BASE)
+
+// Токен читается один раз: как и API_BASE, он меняется только с перезагрузкой.
+const API_TOKEN = getServerToken()
+
+/**
+ * Для <video>/<track> заголовки задать нельзя, поэтому ключ доступа уходит
+ * в query-параметре — сервер принимает оба варианта (см. server/src/auth.js).
+ */
+function withToken(url: string): string {
+  if (!API_TOKEN) return url
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(API_TOKEN)}`
+}
 
 export class ApiError extends Error {
   status: number
@@ -37,10 +53,11 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
-    credentials: 'same-origin',
+    credentials: API_IS_REMOTE ? 'omit' : 'same-origin',
     ...init,
     headers: {
       ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      ...(API_TOKEN ? { 'x-api-token': API_TOKEN } : {}),
       ...init?.headers
     }
   })
@@ -259,13 +276,16 @@ export const api = {
 }
 
 export const streamUrl = (infoHash: string, fileIndex: number) =>
-  `${API_BASE}/stream/${infoHash}/${fileIndex}`
+  withToken(`${API_BASE}/stream/${infoHash}/${fileIndex}`)
 
 export const transcodeUrl = (infoHash: string, fileIndex: number, seconds = 0) =>
-  `${API_BASE}/transcode/${infoHash}/${fileIndex}${seconds ? `?t=${Math.floor(seconds)}` : ''}`
+  withToken(`${API_BASE}/transcode/${infoHash}/${fileIndex}${seconds ? `?t=${Math.floor(seconds)}` : ''}`)
 
 export const subtitleUrl = (infoHash: string, fileIndex: number) =>
-  `${API_BASE}/subtitles/${infoHash}/${fileIndex}.vtt`
+  withToken(`${API_BASE}/subtitles/${infoHash}/${fileIndex}.vtt`)
 
 export const onlineSubtitleUrl = (url: string) =>
-  `${API_BASE}/subtitles/online.vtt?url=${encodeURIComponent(url)}`
+  withToken(`${API_BASE}/subtitles/online.vtt?url=${encodeURIComponent(url)}`)
+
+// EventSource не умеет задавать заголовки — ключ доступа уходит в query.
+export const eventsUrl = () => withToken(`${API_BASE}/events`)

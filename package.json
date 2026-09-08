@@ -7,7 +7,8 @@
     "packages/shared",
     "packages/server",
     "packages/web",
-    "packages/desktop"
+    "packages/desktop",
+    "packages/mobile"
   ],
   "scripts": {
     "dev": "concurrently -n server,web -c cyan,magenta \"npm:dev:server\" \"npm:dev:web\"",
@@ -20,7 +21,12 @@
     "start": "npm run start --workspace @movievibe/server",
     "start:lan": "node scripts/lan.mjs",
     "backup": "node scripts/backup.mjs",
-    "dist": "npm run build && npm run dist --workspace @movievibe/desktop"
+    "dist": "npm run build && npm run dist --workspace @movievibe/desktop",
+    "build:mobile": "npm run build:mobile --workspace @movievibe/web",
+    "sync:android": "npm run sync --workspace @movievibe/mobile",
+    "open:android": "npm run open --workspace @movievibe/mobile",
+    "bundle:apk": "npm run build:mobile && npm run sync:android && npm run apk:release --workspace @movievibe/mobile",
+    "bundle:apk:debug": "npm run build:mobile && npm run sync:android && npm run apk:debug --workspace @movievibe/mobile"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

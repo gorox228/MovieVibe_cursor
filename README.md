@@ -1,191 +1,226 @@
 # MovieVibe
 
-Десктопно-ориентированное приложение для просмотра фильмов и сериалов через BitTorrent: каталог (TMDB), поиск раздач и потоковое воспроизведение без предварительной полной загрузки.
+Каталог фильмов и сериалов (TMDB) с поиском раздач и потоковым просмотром через BitTorrent — без полной загрузки файла заранее.
 
-**Стек:** Node.js 20+ · Express · WebTorrent · React 19 · Vite · TypeScript · Tailwind CSS 4 · TanStack Query
+Сервер качает и отдаёт поток. Клиенты только показывают интерфейс:
+
+- браузер на этом же компьютере;
+- браузер по LAN;
+- Electron-приложение;
+- **один APK** для смартфона и Android TV.
+
+**Стек:** Node.js 20+ · Express · WebTorrent · React 19 · Vite · TypeScript · Tailwind CSS 4 · Electron · Capacitor 8
 
 ---
 
-## Структура
+## Как это устроено
 
 ```
 packages/
-  server/    # @movievibe/server  — API, WebTorrent, стриминг, SSE
-  web/       # @movievibe/web     — UI (Vite + React)
-  desktop/   # @movievibe/desktop — Electron-оболочка, electron-builder
-deploy/      # Caddyfile и unit systemd для VPS
+  server/    API, WebTorrent, стриминг, SSE
+  web/       UI (Vite + React) — общий для всех клиентов
+  desktop/   Electron
+  mobile/    Capacitor: единый APK для телефона и Android TV
+deploy/      Caddy и systemd для VPS
 ```
 
-Данные хранятся локально в `~/.movievibe` (`config.json`, `store.json`, `backups/`). Отдельный сервер БД не нужен: запись атомарная, бэкапы крутятся сами.
+Данные лежат в `~/.movievibe` (`config.json`, `store.json`, `backups/`). Отдельная БД не нужна.
 
-| Сервис        | Порт (по умолчанию) | Примечание                          |
-|---------------|---------------------|-------------------------------------|
-| API / прод    | `127.0.0.1:7777`    | `HOST`, `PORT`                      |
-| Vite (dev)    | `5173`              | прокси `/api` → сервер              |
-| Jackett (опц.)| `9117`              | внешний индексатор трекеров         |
+| Сервис        | Адрес по умолчанию  | Зачем                          |
+|---------------|---------------------|--------------------------------|
+| API / прод    | `127.0.0.1:7777`    | сервер и отдача UI             |
+| Vite (dev)    | `5173`              | горячая перезагрузка UI        |
+| Jackett (опц.)| `9117`              | дополнительные трекеры         |
+
+На localhost API открыт без токена. Если сервер слушает всю сеть (`HOST=0.0.0.0`), обязателен `MOVIEVIBE_API_TOKEN`.
 
 ---
 
-## Быстрый старт
+## Быстрый старт (этот компьютер)
+
+Нужны Node 20+ и **ffmpeg** в `PATH` (или `FFMPEG_PATH`). Без ffmpeg прямой поток работает, remux / H.264 — нет. В Electron-установщике ffmpeg уже внутри.
 
 ```bash
 npm install
 copy .env.example .env
-# вставьте TMDB API Key (v3) в .env — не Read Access Token
+```
+
+В `.env` вставьте **TMDB API Key v3** с [themoviedb.org/settings/api](https://www.themoviedb.org/settings/api) — не Read Access Token (JWT, начинается с `eyJ`).
+
+```bash
 npm run dev
 ```
 
-- UI: http://127.0.0.1:5173  
-- Health: http://127.0.0.1:7777/api/health  
+- UI: http://127.0.0.1:5173
+- API: http://127.0.0.1:7777/api/health
 
-Прод-режим локально (один процесс: API + статика):
+Один процесс (собранный UI + API):
 
 ```bash
 npm run build
 npm start
 ```
 
-Нужен **ffmpeg** в `PATH` (или `FFMPEG_PATH`) для remux/транскода в режиме `npm start` без Electron. Десктоп-установщик (`npm run dist`) кладёт ffmpeg внутрь приложения. Без `TMDB_API_KEY` каталог не откроется — в десктопе ключ вводится на первом запуске, в серверном режиме задайте его в `.env` или в Настройках. Скопируйте `.env.example` → `.env` в корне репозитория и вставьте **API Key** с [настроек TMDB](https://www.themoviedb.org/settings/api) (не Read Access Token). После правки `.env` перезапустите сервер.
+После правки `.env` сервер нужно перезапустить. Ключ TMDB можно задать и в Настройках.
 
-### Скрипты
+---
 
-| Команда              | Описание                                       |
-|----------------------|------------------------------------------------|
-| `npm run dev`        | сервер + Vite                                  |
-| `npm run build`      | сборка `packages/web/dist`                     |
-| `npm start`          | запуск сервера (отдаёт `web/dist`, если есть)  |
-| `npm run start:lan`  | то же, но `HOST=0.0.0.0` (нужен токен)         |
-| `npm run backup`     | снимок `config.json` / `store.json`            |
-| `npm run typecheck`  | проверка типов (workspace web)                 |
-| `npm run dist`       | сборка UI + установщик Electron в `release/`   |
-| `npm run dev:desktop`| сервер + Vite + окно Electron                  |
+## Домашняя сеть: телефон, планшет, ТВ
 
-### Переменные окружения
+Телефон и Android TV **не качают торренты сами**. Они подключаются к серверу на ПК / NAS / VPS.
 
-| Переменная              | Назначение                                      |
-|-------------------------|-------------------------------------------------|
-| `TMDB_API_KEY`          | ключ TMDB v3 в `.env` (можно сохранить и через настройки) |
-| `MOVIEVIBE_API_TOKEN`   | ключ доступа, обязателен если `HOST` не localhost |
-| `PORT` / `HOST`         | порт и адрес бинда (дефолт `7777` / `127.0.0.1`) |
-| `TRUST_PROXY`           | `1` за Caddy/Nginx — реальный IP и Secure-cookie |
-| `API_RATE_LIMIT`        | лимит запросов к API с чужих IP (в минуту)      |
-| `MOVIEVIBE_DATA_DIR`    | каталог данных (дефолт `~/.movievibe`)          |
-| `MOVIEVIBE_DOWNLOAD_DIR`| каталог загрузок                                |
-| `MOVIEVIBE_BACKUP_DIR`  | куда писать бэкапы (дефолт `<data>/backups`)    |
-| `FFMPEG_PATH`           | путь к ffmpeg                                   |
-| `VITE_API_TARGET`       | цель прокси Vite в dev                          |
+### 1. Сервер на компьютере
+
+В `.env`:
+
+```
+TMDB_API_KEY=ваш-ключ
+MOVIEVIBE_API_TOKEN=длинный-секрет
+```
+
+```bash
+npm run build
+npm run start:lan
+```
+
+Сервер слушает `0.0.0.0:7777`. В логе будет LAN-адрес, например `http://192.168.1.50:7777`.
+
+Проверка с телефона в той же Wi‑Fi: открыть `http://192.168.1.50:7777/api/health` — JSON с `"ok": true`. Если не открывается, разрешите входящие на порт `7777` в брандмауэре Windows.
+
+С браузера на другой машине: тот же URL, при входе — токен.
+
+### 2. APK на телефон или Android TV
+
+Один файл ставится и туда, и туда. Интерфейс сам выбирает режим (нижняя панель на телефоне, пульт на ТВ). В Настройках → Интерфейс можно переключить вручную.
+
+**Сборка** (нужны JDK 21 и Android SDK, переменная `ANDROID_HOME`):
+
+```bash
+npm run bundle:apk:debug
+```
+
+Готовый файл:
+
+`packages/mobile/android/app/build/outputs/apk/debug/app-debug.apk`
+
+Release: `npm run bundle:apk` (подпись из `packages/mobile/android/app/release-signing.properties` или секретов CI). Без локального SDK APK собирает GitHub Actions: debug на каждый push, подписанный release — на тег `v*`.
+
+**Установка на ТВ**
+
+1. На приставке разрешите неизвестные источники / установку из файла.
+2. Скопируйте APK на флешку или поставьте через ADB:
+
+```bash
+adb connect 192.168.1.XX:5555
+adb install -r app-debug.apk
+```
+
+3. Откройте MovieVibe из списка приложений (на Android TV оно есть и в ряду Leanback).
+4. Укажите адрес сервера: `192.168.1.50:7777` и ключ `MOVIEVIBE_API_TOKEN`. Либо нажмите «Найти сервер в сети».
+
+**Пульт в плеере**
+
+| Клавиша | Действие |
+|---------|----------|
+| OK / Play-Pause | пауза и воспроизведение |
+| ← / → | перемотка ±30 с |
+| ↓ | показать панель управления |
+| Back | сначала скрыть оверлей, потом выход в каталог |
+
+На телефоне: свайп слева — яркость, справа — громкость, двойной тап — ±10 с.
+
+**Если не подключается**
+
+- сервер запущен через `npm start`, а не `start:lan` — слушает только localhost;
+- нет `MOVIEVIBE_API_TOKEN` или его не ввели в приложении;
+- ПК и ТВ в разных сетях (гостевой Wi‑Fi, VPN);
+- брандмауэр режет порт 7777.
+
+---
+
+## Десктоп (Electron)
+
+```bash
+npm run dev:desktop    # разработка: сервер + Vite + окно
+npm run dist           # установщик в release/
+```
+
+Релиз в GitHub: `git tag v0.1.0 && git push origin v0.1.0` — Actions собирает NSIS / DMG / AppImage.
+
+Установщик по умолчанию **не подписан**. Windows может показать SmartScreen: **Подробнее → Выполнить в любом случае**. Антивирус иногда режет UDP/DHT — тогда пиров не будет. Подпись: секреты `CSC_LINK` / `CSC_KEY_PASSWORD`.
+
+---
+
+## Docker / VPS
+
+Постоянный сервер с диском. Serverless и чистый статический хостинг не подходят: нужны BitTorrent, ffmpeg и том.
+
+```bash
+# в .env обязательны TMDB_API_KEY и MOVIEVIBE_API_TOKEN
+docker compose up -d --build
+```
+
+- порт `7777`, данные в volume `movievibe-data`;
+- за Caddy/Nginx: `TRUST_PROXY=1`, пример — `deploy/Caddyfile`;
+- без Docker: `deploy/movievibe.service`.
+
+Healthcheck: `GET /api/health`. Бэкап конфига: при старте, раз в сутки, либо `npm run backup`.
+
+---
+
+## Скрипты
+
+| Команда | Что делает |
+|---------|------------|
+| `npm run dev` | сервер + Vite |
+| `npm run build` | UI → `packages/web/dist` |
+| `npm start` | API + статика, только localhost |
+| `npm run start:lan` | то же на `0.0.0.0` (нужен токен) |
+| `npm run backup` | снимок `config.json` / `store.json` |
+| `npm run typecheck` | проверка типов UI |
+| `npm run dist` | установщик Electron → `release/` |
+| `npm run dev:desktop` | сервер + Vite + окно Electron |
+| `npm run build:mobile` | UI с CSP под LAN-сервер |
+| `npm run sync:android` | копирует UI в Android-проект |
+| `npm run bundle:apk:debug` | debug APK |
+| `npm run bundle:apk` | release APK |
+| `npm run open:android` | открыть проект в Android Studio |
+
+---
+
+## Переменные окружения
+
+Полный список — в `.env.example`. Скопируйте в `.env`, не коммитьте.
+
+| Переменная | Зачем |
+|------------|--------|
+| `TMDB_API_KEY` | каталог TMDB v3 |
+| `MOVIEVIBE_API_TOKEN` | доступ с другой машины / ТВ / VPS |
+| `PORT` / `HOST` | дефолт `7777` / `127.0.0.1` |
+| `TRUST_PROXY` | `1` за Caddy/Nginx |
+| `API_RATE_LIMIT` | лимит запросов к API с чужих IP |
+| `MOVIEVIBE_DATA_DIR` | данные (дефолт `~/.movievibe`) |
+| `MOVIEVIBE_DOWNLOAD_DIR` | файлы раздач |
+| `MOVIEVIBE_BACKUP_DIR` | бэкапы |
+| `FFMPEG_PATH` | если ffmpeg не в `PATH` |
+| `VITE_API_TARGET` | куда Vite проксирует `/api` в dev |
+| `JACKETT_URL` / `JACKETT_API_KEY` | опциональный индексатор |
+
+Подпись Android CI: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 ---
 
 ## Возможности
 
-- Каталог TMDB: тренды, списки, поиск, жанры, карточка тайтла, продолжить просмотр  
-- Источники раздач: Torrentio, YTS, Pirate Bay, EZTV, RuTor, Jackett (опционально), импорт magnet / .torrent  
-- WebTorrent: добавление, выбор файла, пауза/возобновление, удаление  
-- Стриминг с Range-запросами, remux через ffmpeg (в установщике — в комплекте), субтитры → VTT  
-- SSE со статистикой торрентов, локальная библиотека, история, подписки на сериалы  
-- Первый запуск: дисклеймер, мастер TMDB, опциональный Jackett  
-- Лимиты: скорость, число активных раздач, минимальное свободное место  
-- Auth-токен для LAN/VPS, rate limit, healthcheck, ротация бэкапов  
-
-UI: каталог, карточка тайтла (выбор серии до старта), настройки (TMDB/Jackett/лимиты/статус), загрузки, плеер, уведомления.
-
-### Windows SmartScreen
-
-Установщик по умолчанию **не подписан** (пока в CI нет `CSC_LINK`). Windows может показать «Система Windows защитила ваш компьютер». Нажмите **Подробнее** → **Выполнить в любом случае**. Антивирус иногда режет UDP/DHT — тогда пиров не будет.
-
----
-
-## Роадмап по деплою
-
-MovieVibe — долгоживущий Node-процесс с диском, BitTorrent и ffmpeg. **Serverless / Vercel / чистый статический хостинг не подходят.** Цель — сначала стабильный self-host, затем десктопная сборка.
-
-### Фаза 0 — Готовность к выкладке
-
-- [x] Монорепо: server + web, `npm run build` + `npm start`  
-- [x] Прод: Express отдаёт `packages/web/dist` и `/api/*`  
-- [x] `.env.example` с обязательными переменными  
-- [x] Закрыть публичный API: bind на `127.0.0.1` по умолчанию; вне localhost нужен `MOVIEVIBE_API_TOKEN`  
-- [x] UI: Settings (TMDB/Jackett), Downloads, плеер привязан к `/api/stream` и `/api/transcode`  
-
-### Фаза 1 — Локальный «single binary» / LAN
-
-Цель: один хост в домашней сети или на своей машине.
-
-```bash
-npm run build
-# в .env: MOVIEVIBE_API_TOKEN=длинный-секрет  и TMDB_API_KEY=...
-npm run start:lan
-```
-
-1. Установить ffmpeg (для `npm start` без Electron; в NSIS/DMG/AppImage он уже внутри), выделить диск под `MOVIEVIBE_DOWNLOAD_DIR`.  
-2. (Опц.) Jackett рядом, URL/API key в настройках.  
-3. С другой машины открыть `http://<LAN-IP>:7777` и ввести токен.  
-4. Firewall: пускать только свою подсеть; лучше через VPN.  
-
-**Критерий готовности:** каталог TMDB, добавление торрента, воспроизведение в браузере по LAN.
-
-### Фаза 2 — Self-host на VPS
-
-Цель: постоянный сервер (Docker / systemd), не PaaS без диска и UDP.
-
-```bash
-# в .env обязателен MOVIEVIBE_API_TOKEN
-docker compose up -d --build
-```
-
-1. `Dockerfile`: Node 20, ffmpeg, multi-stage `npm ci && npm run build`.  
-2. Volumes: `/data` → `MOVIEVIBE_DATA_DIR` и загрузки.  
-3. `HOST=0.0.0.0`, проброс `7777`; reverse proxy — `deploy/Caddyfile` (TLS).  
-4. Без Docker: `deploy/movievibe.service` + `TRUST_PROXY=1`.  
-5. Лимиты: диск и число раздач в настройках; `API_RATE_LIMIT` на API.  
-6. Healthcheck: `GET /api/health`.  
-7. Бэкап: при старте и раз в сутки в `<data>/backups`, либо `npm run backup`.  
-
-**Не делать:** деплой на ephemeral/serverless без постоянного тома и исходящего BitTorrent-трафика.
-
-**Критерий готовности:** стабильный стрим 24/7, рестарт без потери конфига, доступ только для доверенных пользователей.
-
-### Фаза 3 — Electron-десктоп (основной продуктовый путь)
-
-Цель: установщик под Windows/macOS/Linux; бэкенд внутри приложения.
-
-1. [x] `@movievibe/desktop`, `dev:desktop` / `dist`.  
-2. [x] Стартовать server из main-процесса, ждать `MOVIEVIBE_READY`.  
-3. [x] `MOVIEVIBE_DATA_DIR` → `app.getPath('userData')`.  
-4. [x] UI: `HashRouter` + `base: './'` (уже заложено под `file://`).  
-5. [x] electron-builder → артефакты в `release/`.  
-6. [x] CI: `.github/workflows/ci.yml` (typecheck + build) и `release.yml` (установщики на тег `v*`).  
-
-Релиз: `git tag v0.1.0 && git push origin v0.1.0`. GitHub Actions собирает NSIS / DMG / AppImage и публикует в Releases.
-
-**Критерий готовности:** `npm run dist` даёт установщик; пользователь открывает приложение без ручного Node.
-
-### Фаза 4 — Усиление продакшена
-
-- [x] Auth / токены для удалённого API: cookie (Secure за HTTPS), logout, rate limit на вход  
-- [x] Надёжный JSON-store: атомарная запись + ротация бэкапов (без отдельного Postgres/SQLite — так проще паковать Electron)  
-- [x] Мониторинг: JSON-логи, `/api/status`, алерты по диску и лимиту раздач в уведомлениях  
-- [x] Автообновления Electron через GitHub Releases (`electron-updater`)  
-- Подпись билдов: задайте `CSC_LINK` / `CSC_KEY_PASSWORD` в секретах CI; без них сборка unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`)  
-- Лёгкий публичный каталог без торрент-движка — только если появится SaaS-сценарий  
-
----
-
-## Рекомендуемый порядок
-
-```
-Фаза 0 (закрыть пробелы)
-    → Фаза 1 (LAN / своя машина)     # npm run start:lan
-    → Фаза 3 (Electron)              # главный канал дистрибуции
-    → Фаза 2 (VPS)                   # docker compose / Caddy, если нужен always-on
-    → Фаза 4 (безопасность и ops)
-```
-
-Для личного использования достаточно **Фазы 1**. Для раздачи друзьям/пользователям — **Фаза 3**. Публичный VPS без `MOVIEVIBE_API_TOKEN` процесс не стартует.
+- Каталог TMDB: тренды, поиск, жанры, карточка тайтла, продолжить просмотр
+- Источники: Torrentio, YTS, Pirate Bay, EZTV, RuTor, Jackett, импорт magnet / `.torrent`
+- WebTorrent: выбор файла, пауза, лимиты скорости и места на диске
+- Стрим с Range, remux / H.264 через ffmpeg, субтитры → VTT
+- Живая статистика раздач (SSE), библиотека, история, подписки на сериалы
+- Клиенты: браузер, Electron, APK для телефона и Android TV
 
 ---
 
 ## Лицензия и ответственность
 
-Проект для личного/образовательного использования. Соблюдайте законы своей страны и условия трекеров/правообладателей. Авторы не поощряют нарушение авторских прав.
+Для личного и учебного использования. Каталог TMDB — метаданные, не фильмы. Соблюдайте законы своей страны и условия правообладателей.

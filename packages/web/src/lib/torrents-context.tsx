@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { API_BASE, api } from './api'
+import { api, eventsUrl } from './api'
 import { notifyDesktop } from './metrics'
 import type { AppNotice, TorrentInfo } from './types'
 
@@ -43,7 +43,7 @@ export function TorrentsProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    const source = new EventSource(`${API_BASE}/events`)
+    const source = new EventSource(eventsUrl())
     sourceRef.current = source
 
     source.addEventListener('open', () => setConnected(true))

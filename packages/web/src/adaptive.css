@@ -1,0 +1,481 @@
+/*
+  Адаптация под телефон и Android TV.
+
+  Режим выставляется атрибутом data-device на <html> (см. lib/device-mode.tsx),
+  поэтому одна и та же сборка работает и в APK на телевизоре, и в браузере.
+*/
+
+/* ==================================================================== */
+/* Телефон: нижняя панель, крупные тап-зоны, безопасные отступы          */
+/* ==================================================================== */
+
+.bottom-nav {
+  display: none;
+}
+
+.app-shell--mobile .bottom-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: stretch;
+  flex: 0 0 auto;
+  border-top: 1px solid #2a2a2a;
+  background: #101010;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.bottom-nav__item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 6px 2px;
+  color: #8a8a8a;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.bottom-nav__item.is-active {
+  color: var(--color-cyan);
+}
+
+.bottom-nav__icon {
+  position: relative;
+  font-size: 17px;
+  line-height: 1;
+}
+
+.bottom-nav__label {
+  font-size: 11px;
+  line-height: 1.1;
+}
+
+.bottom-nav__badge {
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--color-cyan);
+  color: #06202a;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* На телефоне левое меню дублируется нижней панелью — прячем гамбургер-дубль. */
+.app-shell--mobile .left-sidebar__toggles {
+  display: none;
+}
+
+.app-shell--mobile .poster-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+
+.app-shell--mobile.density-cozy .poster-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 10px;
+}
+
+.app-shell--mobile .poster-card__title {
+  font-size: 13px;
+}
+
+/* Комфортные зоны нажатия там, где верстка изначально расчитана на мышь. */
+.app-shell--mobile .nav-item,
+.app-shell--mobile .login-btn,
+.app-shell--mobile .layout-toggle {
+  min-height: 42px;
+}
+
+/* ==================================================================== */
+/* Android TV: 10-foot UI, overscan safe zone, фокус с пульта            */
+/* ==================================================================== */
+
+[data-device='tv'] body {
+  font-size: 16px;
+}
+
+[data-device='tv'] .app-shell {
+  /* Колонка под свёрнутое меню; сама панель — фиксированный оверлей. */
+  --left-w: 92px;
+  --right-w: 0px;
+  --header-h: 64px;
+}
+
+[data-device='tv'] .app-shell__body {
+  grid-template-columns: var(--left-w) minmax(0, 1fr);
+}
+
+/* Боковое меню на ТВ — position: fixed, то есть вне потока грида. Без явной
+   колонки контент автоматически встал бы на её место и сжался до 92px. */
+[data-device='tv'] .app-shell__main {
+  grid-column: 2;
+}
+
+/* Overscan: у части телевизоров 3–5% по краям физически обрезаются. */
+[data-device='tv'] .app-shell__main {
+  padding: 28px 48px 56px;
+  scroll-padding: 120px 0;
+}
+
+[data-device='tv'] .top-header {
+  height: var(--header-h);
+  padding: 0 48px;
+}
+
+/* Скрывающееся боковое меню: свёрнутая полоса выезжает, когда в неё попал фокус.
+   Панель не схлопывается в ноль по ширине — иначе её пункты станут
+   «невидимыми» для пространственной навигации. */
+[data-device='tv'] .left-sidebar {
+  position: fixed;
+  top: var(--header-h);
+  left: 0;
+  bottom: 0;
+  width: 300px;
+  padding: 20px 16px;
+  gap: 6px;
+  transform: translateX(-70%);
+  opacity: 0.4;
+  background: rgb(8 8 8 / 0.98);
+  border-right: 1px solid #2a2a2a;
+  transition: transform 180ms ease, opacity 180ms ease;
+  z-index: 40;
+}
+
+[data-device='tv'] .left-sidebar:focus-within {
+  transform: none;
+  opacity: 1;
+  box-shadow: 24px 0 64px rgb(0 0 0 / 0.7);
+}
+
+[data-device='tv'] .left-sidebar__premium,
+[data-device='tv'] .left-sidebar__toggles {
+  display: none;
+}
+
+[data-device='tv'] .nav-item {
+  min-height: 48px;
+  padding: 10px 14px;
+  font-size: 17px;
+}
+
+/* Правая панель фильтров на ТВ не нужна: её роль берут на себя быстрые фильтры. */
+[data-device='tv'] .right-sidebar {
+  display: none;
+}
+
+[data-device='tv'] .poster-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 32px 20px;
+}
+
+[data-device='tv'].density-cozy .poster-grid,
+[data-device='tv'] .density-cozy .poster-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+
+[data-device='tv'] .poster-card__title {
+  font-size: 16px;
+}
+
+[data-device='tv'] .poster-card__genres,
+[data-device='tv'] .poster-card__stats {
+  font-size: 14px;
+}
+
+[data-device='tv'] .catalog__heading {
+  font-size: 30px;
+}
+
+[data-device='tv'] .catalog__sub,
+[data-device='tv'] .settings-note {
+  font-size: 15px;
+}
+
+[data-device='tv'] .login-btn,
+[data-device='tv'] .settings-field input,
+[data-device='tv'] .settings-field select {
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* ——— Фокус с пульта ———
+   На ТВ нет мыши, поэтому подсвечиваем :focus, а не только :focus-visible:
+   первый программный фокус после загрузки страницы под :focus-visible не подпадает. */
+[data-device='tv'] :focus {
+  outline: none;
+}
+
+[data-device='tv'] a:focus,
+[data-device='tv'] button:focus,
+[data-device='tv'] input:focus,
+[data-device='tv'] select:focus,
+[data-device='tv'] [tabindex]:focus {
+  outline: 3px solid var(--color-cyan);
+  outline-offset: 3px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 6px rgb(78 182 200 / 0.18), 0 0 26px rgb(78 182 200 / 0.35);
+}
+
+[data-device='tv'] .poster-card {
+  transition: transform 140ms ease;
+}
+
+[data-device='tv'] .poster-card:focus {
+  outline: none;
+  box-shadow: none;
+  transform: scale(1.07);
+  z-index: 5;
+}
+
+[data-device='tv'] .poster-card:focus .poster-card__frame {
+  outline: 3px solid var(--color-cyan);
+  outline-offset: 2px;
+  box-shadow: 0 0 30px rgb(78 182 200 / 0.45);
+}
+
+[data-device='tv'] .poster-card:focus .poster-card__title {
+  color: #fff;
+}
+
+[data-device='tv'] .nav-item:focus {
+  background: rgb(78 182 200 / 0.14);
+}
+
+/* ==================================================================== */
+/* Плеер: подсказки жестов и «десятифутовое» управление на ТВ            */
+/* ==================================================================== */
+
+.player__gesture {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 156px;
+  padding: 14px 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.72);
+  color: #fff;
+  pointer-events: none;
+}
+
+.player__gesture-label {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.player__gesture-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+}
+
+.player__gesture-bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-cyan);
+}
+
+/* Overscan и крупные элементы управления на телевизоре. */
+[data-device='tv'] .player__top {
+  padding: 40px 56px 56px;
+}
+
+[data-device='tv'] .player__controls {
+  padding: 64px 56px 40px;
+}
+
+[data-device='tv'] .player__title {
+  font-size: 24px;
+}
+
+[data-device='tv'] .player__now,
+[data-device='tv'] .player__sub,
+[data-device='tv'] .player__time {
+  font-size: 16px;
+}
+
+[data-device='tv'] .player__icon {
+  min-width: 46px;
+  min-height: 46px;
+  padding: 10px;
+}
+
+[data-device='tv'] .player__select {
+  min-height: 44px;
+  font-size: 15px;
+}
+
+[data-device='tv'] .player__icon:focus,
+[data-device='tv'] .player__select:focus,
+[data-device='tv'] .player__volume:focus,
+[data-device='tv'] .player__controls button:focus {
+  outline: 3px solid var(--color-cyan);
+  outline-offset: 2px;
+  background: rgb(78 182 200 / 0.18);
+  box-shadow: 0 0 24px rgb(78 182 200 / 0.4);
+}
+
+/* Пульт не должен «терять» панель, пока фокус внутри неё. */
+[data-device='tv'] .player--idle .player__controls:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* На телефоне попадать пальцем в мелкие кнопки неудобно. */
+.app-shell--mobile .player__icon,
+[data-device='mobile'] .player__icon {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+[data-device='mobile'] .player__top {
+  padding-top: calc(18px + env(safe-area-inset-top, 0px));
+}
+
+[data-device='mobile'] .player__controls {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ==================================================================== */
+/* Экран подключения к серверу и выбор режима интерфейса                 */
+/* ==================================================================== */
+
+.server-gate {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 24px;
+  background: #101010;
+  overflow: auto;
+}
+
+.server-gate__card {
+  width: min(560px, 100%);
+  padding: 24px;
+  border: 1px solid #2a2a2a;
+  background: #161616;
+}
+
+.server-gate__title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.server-gate__sub {
+  margin: 2px 0 16px;
+  color: var(--color-muted);
+}
+
+[data-device='tv'] .server-gate {
+  padding: 56px;
+}
+
+[data-device='tv'] .server-gate__card {
+  width: min(760px, 100%);
+  padding: 36px;
+}
+
+.server-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.server-picker__list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: stretch;
+}
+
+.server-picker__item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #2a2a2a;
+  background: #1a1a1a;
+  color: #ddd;
+  text-align: left;
+  cursor: pointer;
+}
+
+.server-picker__item:hover {
+  border-color: var(--color-cyan);
+}
+
+.server-picker__host {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-picker__meta {
+  flex: 0 0 auto;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.server-picker__drop {
+  width: 38px;
+  border: 1px solid #2a2a2a;
+  background: #1a1a1a;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.device-mode__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+
+.device-mode__option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid #2a2a2a;
+  background: #1a1a1a;
+  color: #ccc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.device-mode__option--active {
+  border-color: var(--color-cyan);
+  color: #fff;
+}
+
+.device-mode__label {
+  font-weight: 600;
+}
+
+.device-mode__hint {
+  color: var(--color-muted);
+  font-size: 11px;
+}
