@@ -1,0 +1,25 @@
+# Замените домен. TLS Caddy получает сам (Let's Encrypt).
+# Перед прокси: docker compose up -d  ИЛИ  systemd-сервис на 127.0.0.1:7777
+# и TRUST_PROXY=1, MOVIEVIBE_API_TOKEN в окружении приложения.
+
+movievibe.example.com {
+	encode gzip
+	reverse_proxy 127.0.0.1:7777 {
+		flush_interval -1
+		transport http {
+			read_timeout 0
+			write_timeout 0
+		}
+	}
+
+	request_body {
+		max_size 32MB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

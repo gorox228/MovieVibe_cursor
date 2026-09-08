@@ -1,0 +1,12 @@
+node_modules
+dist
+release
+.git
+.env
+.env.*
+!.env.example
+*.log
+data
+downloads
+scratch-*.mjs
+.cursor

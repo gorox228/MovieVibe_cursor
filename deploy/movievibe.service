@@ -1,0 +1,21 @@
+[Unit]
+Description=MovieVibe streaming server
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/movievibe
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=7777
+Environment=TRUST_PROXY=1
+EnvironmentFile=-/opt/movievibe/.env
+ExecStart=/usr/bin/node packages/server/src/index.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+# Стриминг держит долгие соединения.
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

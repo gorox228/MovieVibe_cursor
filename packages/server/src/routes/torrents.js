@@ -6,7 +6,8 @@ import {
   removeTorrent,
   serializeTorrent,
   selectOnly,
-  pickMainFile
+  pickMainFile,
+  setPlaybackCursor
 } from '../torrent/engine.js'
 import { getConfig } from '../config.js'
 
@@ -17,17 +18,28 @@ router.get('/torrents', (_req, res) => {
 })
 
 router.post('/torrents', async (req, res) => {
-  const { torrentId, meta } = req.body || {}
-  if (!torrentId || typeof torrentId !== 'string') {
-    return res.status(400).json({ error: 'Нужно передать magnet-ссылку, infoHash или URL .torrent' })
+  const { torrentId, torrentFile, meta } = req.body || {}
+  const hasMagnet = torrentId && typeof torrentId === 'string'
+  const hasFile = torrentFile && typeof torrentFile === 'string'
+  if (!hasMagnet && !hasFile) {
+    return res.status(400).json({ error: 'Нужно передать magnet-ссылку, infoHash, URL .torrent или файл раздачи' })
   }
   try {
-    const torrent = await addTorrent(torrentId.trim(), { meta })
-    const main = pickMainFile(torrent)
+    const payload = hasFile ? Buffer.from(String(torrentFile).replace(/^data:.*base64,/, ''), 'base64') : torrentId.trim()
+    if (hasFile && (!payload.length || payload.length < 16)) {
+      return res.status(400).json({ error: 'Файл .torrent пустой или повреждён' })
+    }
+    const torrent = await addTorrent(payload, { meta })
+    const main = pickMainFile(torrent, meta || {})
     if (main) selectOnly(torrent, main.index)
-    res.status(201).json({ torrent: serializeTorrent(torrent) })
+    const serialized = serializeTorrent(torrent)
+    const warning =
+      serialized.length > 30 * 1e9
+        ? `Раздача весит ${(serialized.length / 1e9).toFixed(0)} ГБ. Убедитесь, что на диске хватает места.`
+        : null
+    res.status(201).json({ torrent: serialized, warning })
   } catch (err) {
-    res.status(502).json({ error: err.message })
+    res.status(err.status || 502).json({ error: err.message, code: err.code || 'add_failed' })
   }
 })
 
@@ -44,6 +56,17 @@ router.post('/torrents/:infoHash/select', (req, res) => {
   if (!torrent.files[index]) return res.status(400).json({ error: 'Неверный индекс файла' })
   selectOnly(torrent, index)
   res.json({ torrent: serializeTorrent(torrent) })
+})
+
+router.post('/torrents/:infoHash/cursor', (req, res) => {
+  const fileIndex = Number(req.body?.fileIndex)
+  const torrent = setPlaybackCursor(req.params.infoHash, {
+    fileIndex,
+    position: Number(req.body?.position) || 0,
+    duration: Number(req.body?.duration) || 0
+  })
+  if (!torrent) return res.status(404).json({ error: 'Раздача или файл не найдены' })
+  res.json({ torrent })
 })
 
 router.post('/torrents/:infoHash/pause', (req, res) => {

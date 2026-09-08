@@ -7,3 +7,5 @@ release/
 .DS_Store
 data/
 downloads/
+packages/desktop/resources/ffmpeg/ffmpeg
+packages/desktop/resources/ffmpeg/ffmpeg.exe

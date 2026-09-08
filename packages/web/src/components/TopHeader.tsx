@@ -3,7 +3,7 @@ interface TopHeaderProps {
   onQueryChange: (value: string) => void
   onSubmitSearch: () => void
   onToggleLeft: () => void
-  onToggleRight: () => void
+  onToggleRight?: () => void
 }
 
 export function TopHeader({
@@ -51,17 +51,16 @@ export function TopHeader({
       </form>
 
       <div className="top-header__actions">
-        <button
-          type="button"
-          className="icon-btn xl:hidden"
-          onClick={onToggleRight}
-          aria-label="Фильтры"
-        >
-          ⚙
-        </button>
-        <button type="button" className="login-btn">
-          Войти
-        </button>
+        {onToggleRight ? (
+          <button
+            type="button"
+            className="icon-btn xl:hidden"
+            onClick={onToggleRight}
+            aria-label="Фильтры"
+          >
+            ⚙
+          </button>
+        ) : null}
       </div>
     </header>
   )

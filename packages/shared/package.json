@@ -1,0 +1,12 @@
+{
+  "name": "@movievibe/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/media-patterns.d.ts",
+      "default": "./src/media-patterns.js"
+    }
+  }
+}

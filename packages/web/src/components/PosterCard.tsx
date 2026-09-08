@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
+import { Link } from 'react-router-dom'
 import type { CatalogItem } from '../lib/types'
-import { genreNames } from '../data/mock-catalog'
+import { titlePath } from '../lib/watch'
 import { cx } from '../lib/format'
 
 const PLACEHOLDER_BG = [
@@ -21,42 +22,36 @@ function posterStyle(id: number): CSSProperties {
 interface PosterCardProps {
   item: CatalogItem
   genreMap?: Record<number, string>
-  onSelect?: (item: CatalogItem) => void
+  to?: string
+  progress?: number | null
 }
 
-export function PosterCard({ item, genreMap, onSelect }: PosterCardProps) {
+export function PosterCard({ item, genreMap, to, progress }: PosterCardProps) {
   const genres = genreMap
     ? item.genreIds
         .map((id) => genreMap[id])
         .filter(Boolean)
         .slice(0, 3)
         .join(', ')
-    : genreNames(item.genreIds)
+    : ''
+
+  const ratio = progress != null && progress > 0 && progress < 1 ? progress : null
 
   return (
-    <button
-      type="button"
-      className="poster-card"
-      onClick={() => onSelect?.(item)}
-    >
+    <Link to={to || titlePath(item.type, item.id)} className="poster-card">
       <div className="poster-card__frame">
         {item.poster ? (
-          <img
-            src={item.poster}
-            alt=""
-            className="poster-card__img"
-            loading="lazy"
-          />
+          <img src={item.poster} alt="" className="poster-card__img" loading="lazy" />
         ) : (
           <div className="poster-card__placeholder" style={posterStyle(item.id)}>
             <span className="poster-card__glyph">{item.title.slice(0, 1)}</span>
           </div>
         )}
-        <div className="poster-card__dots" aria-hidden>
-          <span className="dot dot--cyan" />
-          <span className="dot dot--amber" />
-          <span className="dot dot--rose" />
-        </div>
+        {ratio != null ? (
+          <span className="poster-card__progress" aria-hidden>
+            <span style={{ width: `${Math.round(ratio * 100)}%` }} />
+          </span>
+        ) : null}
       </div>
       <div className="poster-card__meta">
         <h3 className="poster-card__title">{item.title}</h3>
@@ -77,6 +72,6 @@ export function PosterCard({ item, genreMap, onSelect }: PosterCardProps) {
           ) : null}
         </div>
       </div>
-    </button>
+    </Link>
   )
 }

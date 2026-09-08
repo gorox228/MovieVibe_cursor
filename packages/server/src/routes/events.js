@@ -22,10 +22,12 @@ router.get('/events', (req, res) => {
   const onStats = (payload) => send('stats', payload)
   const onDone = (payload) => send('done', payload)
   const onError = (payload) => send('engine-error', payload)
+  const onAlert = (payload) => send('alert', payload)
 
   events.on('stats', onStats)
   events.on('done', onDone)
   events.on('error', onError)
+  events.on('alert', onAlert)
 
   // Прокси и антивирусы рвут «молчащие» соединения — шлём keep-alive комментарий.
   const ping = setInterval(() => res.write(': ping\n\n'), 15_000)
@@ -35,5 +37,6 @@ router.get('/events', (req, res) => {
     events.off('stats', onStats)
     events.off('done', onDone)
     events.off('error', onError)
+    events.off('alert', onAlert)
   })
 })

@@ -1,13 +1,18 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { API_BASE, api } from './api'
-import type { TorrentInfo } from './types'
+import { notifyDesktop } from './metrics'
+import type { AppNotice, TorrentInfo } from './types'
 
 interface TorrentsState {
   torrents: TorrentInfo[]
   byHash: Record<string, TorrentInfo>
   connected: boolean
+  notices: AppNotice[]
   refresh: () => Promise<void>
+  markRead: (id?: string) => Promise<void>
+  removeNotice: (id: string) => Promise<void>
+  clearNotices: () => Promise<void>
 }
 
 const Ctx = createContext<TorrentsState | null>(null)
@@ -15,7 +20,27 @@ const Ctx = createContext<TorrentsState | null>(null)
 export function TorrentsProvider({ children }: { children: ReactNode }) {
   const [torrents, setTorrents] = useState<TorrentInfo[]>([])
   const [connected, setConnected] = useState(false)
+  const [notices, setNotices] = useState<AppNotice[]>([])
   const sourceRef = useRef<EventSource | null>(null)
+  const knownIds = useRef(new Set<string>())
+
+  const loadNotices = async (toast = false) => {
+    try {
+      const { items } = await api.notices()
+      if (toast) {
+        const fresh = items.find((item) => !knownIds.current.has(item.id))
+        if (fresh) notifyDesktop('MovieVibe', fresh.message)
+      }
+      knownIds.current = new Set(items.map((item) => item.id))
+      setNotices(items)
+    } catch {
+      // store может быть ещё не готов
+    }
+  }
+
+  useEffect(() => {
+    void loadNotices(false)
+  }, [])
 
   useEffect(() => {
     const source = new EventSource(`${API_BASE}/events`)
@@ -31,25 +56,49 @@ export function TorrentsProvider({ children }: { children: ReactNode }) {
         // битый кадр пропускаем, следующий тик всё равно придёт через секунду
       }
     })
-    // EventSource переподключается сам, нам достаточно отметить обрыв в интерфейсе.
+    source.addEventListener('engine-error', () => {
+      void loadNotices(true)
+    })
+    source.addEventListener('done', () => {
+      void loadNotices(true)
+    })
+    source.addEventListener('alert', () => {
+      void loadNotices(true)
+    })
     source.addEventListener('error', () => setConnected(false))
 
     return () => source.close()
   }, [])
 
-  const value = useMemo<TorrentsState>(() => {
-    const byHash: Record<string, TorrentInfo> = {}
-    for (const torrent of torrents) byHash[torrent.infoHash] = torrent
-    return {
-      torrents,
-      byHash,
-      connected,
-      refresh: async () => {
-        const { torrents: fresh } = await api.torrents()
-        setTorrents(fresh)
+  const value = useMemo<TorrentsState>(
+    () => {
+      const byHash: Record<string, TorrentInfo> = {}
+      for (const torrent of torrents) byHash[torrent.infoHash] = torrent
+      return {
+        torrents,
+        byHash,
+        connected,
+        notices,
+        refresh: async () => {
+          const { torrents: fresh } = await api.torrents()
+          setTorrents(fresh)
+        },
+        markRead: async (id?: string) => {
+          const { items } = await api.markNoticesRead(id)
+          setNotices(items)
+        },
+        removeNotice: async (id: string) => {
+          await api.removeNotice(id)
+          setNotices((current) => current.filter((item) => item.id !== id))
+        },
+        clearNotices: async () => {
+          await api.clearNotices()
+          setNotices([])
+        }
       }
-    }
-  }, [torrents, connected])
+    },
+    [torrents, connected, notices]
+  )
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

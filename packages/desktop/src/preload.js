@@ -1,2 +1,6 @@
-// Изолированный preload: окно грузит UI с http://127.0.0.1, API идёт тем же origin.
-void 0
+import { contextBridge, ipcRenderer } from 'electron'
+
+contextBridge.exposeInMainWorld('movievibeDesktop', {
+  notify: (title, body) => ipcRenderer.send('desktop-notify', { title, body }),
+  selectDownloadDir: (currentPath) => ipcRenderer.invoke('select-download-dir', currentPath)
+})

@@ -1,4 +1,6 @@
+import { GenreFilter } from './GenreFilter'
 import { cx } from '../lib/format'
+import type { CatalogGenre } from '../lib/genres'
 
 export type QuickFilter = 'all' | 'favorites' | 'subs' | 'watched' | 'recommended'
 
@@ -11,7 +13,6 @@ const QUICK: { id: QuickFilter; label: string }[] = [
 ]
 
 const DROPDOWNS = [
-  { key: 'genre', label: 'Жанры', options: ['Все жанры', 'Боевик', 'Драма', 'Комедия', 'Фантастика'] },
   { key: 'country', label: 'Страны', options: ['Все страны', 'США', 'Россия', 'Великобритания', 'Франция'] },
   { key: 'year', label: 'Год', options: ['Любой год', '2024', '2023', '2022', '2020–2021', 'до 2020'] },
   { key: 'rating', label: 'Рейтинг', options: ['Любой', 'от 7.0', 'от 8.0', 'от 9.0'] },
@@ -27,6 +28,14 @@ interface RightSidebarProps {
   onFilterChange: (key: string, value: string) => void
   sort: string
   onSortChange: (value: string) => void
+  selectedGenres?: CatalogGenre[]
+  excludedGenres?: CatalogGenre[]
+  genreMatchAny?: boolean
+  foundCount?: number
+  onGenreToggle?: (slug: string) => void
+  onGenreExclude?: (slug: string) => void
+  onGenreReset?: () => void
+  onGenreMatchAnyChange?: (value: boolean) => void
 }
 
 export function RightSidebar({
@@ -37,7 +46,15 @@ export function RightSidebar({
   filters,
   onFilterChange,
   sort,
-  onSortChange
+  onSortChange,
+  selectedGenres = [],
+  excludedGenres = [],
+  genreMatchAny = false,
+  foundCount,
+  onGenreToggle,
+  onGenreExclude,
+  onGenreReset,
+  onGenreMatchAnyChange
 }: RightSidebarProps) {
   return (
     <>
@@ -68,6 +85,17 @@ export function RightSidebar({
         </nav>
 
         <div className="filter-stack">
+          <GenreFilter
+            selected={selectedGenres}
+            excluded={excludedGenres}
+            matchAny={genreMatchAny}
+            foundCount={foundCount}
+            onToggle={onGenreToggle ?? (() => undefined)}
+            onExclude={onGenreExclude ?? (() => undefined)}
+            onReset={onGenreReset ?? (() => undefined)}
+            onMatchAnyChange={onGenreMatchAnyChange ?? (() => undefined)}
+          />
+
           {DROPDOWNS.map((field) => (
             <label key={field.key} className="filter-field">
               <span className="filter-field__label">{field.label}</span>

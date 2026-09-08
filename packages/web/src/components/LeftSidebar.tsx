@@ -1,5 +1,8 @@
 import { NavLink } from 'react-router-dom'
 import { cx } from '../lib/format'
+import { useTorrents } from '../lib/torrents-context'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '../lib/api'
 
 const MAIN_NAV = [
   { to: '/', label: 'Фильмы', end: true },
@@ -23,6 +26,11 @@ interface LeftSidebarProps {
 }
 
 export function LeftSidebar({ open, onClose, density, onDensityChange }: LeftSidebarProps) {
+  const { torrents, notices } = useTorrents()
+  const configQuery = useQuery({ queryKey: ['config'], queryFn: api.config })
+  const hasTmdb = Boolean(configQuery.data?.config.hasTmdbKey)
+  const downloadCount = torrents.length
+  const noticeCount = notices.filter((item) => item.kind === 'error' && !item.read).length
   return (
     <>
       <div
@@ -54,6 +62,12 @@ export function LeftSidebar({ open, onClose, density, onDensityChange }: LeftSid
               onClick={onClose}
             >
               {item.label}
+              {item.to === '/downloads' && downloadCount > 0 ? (
+                <span className="nav-item__badge">{downloadCount}</span>
+              ) : null}
+              {item.to === '/notifications' && noticeCount > 0 ? (
+                <span className="nav-item__badge">{noticeCount}</span>
+              ) : null}
             </NavLink>
           ))}
         </nav>
@@ -64,7 +78,7 @@ export function LeftSidebar({ open, onClose, density, onDensityChange }: LeftSid
           </div>
           <div className="premium-copy">
             <strong>MovieVibe</strong>
-            <span>Каталог · демо</span>
+            <span>{hasTmdb ? 'Каталог TMDB' : 'Каталог · нет ключа TMDB'}</span>
           </div>
         </div>
 

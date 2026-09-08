@@ -1,14 +1,27 @@
 import type {
   AppConfig,
+  AppNotice,
   CatalogPage,
   HistoryEntry,
   LibraryItem,
   MediaType,
+  MetricEvent,
+  SeasonEpisodes,
+  ServerStatus,
   SourceDescriptor,
   SourceResult,
   TitleDetails,
   TorrentInfo
 } from './types'
+
+export interface OnlineSubtitle {
+  id: string
+  lang: string
+  label: string
+  url: string
+  fileName?: string
+  release?: string
+}
 
 // В Electron фронтенд отдаётся тем же сервером, в dev — через прокси Vite.
 export const API_BASE =
@@ -24,6 +37,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
+    credentials: 'same-origin',
     ...init,
     headers: {
       ...(init?.body ? { 'content-type': 'application/json' } : {}),
@@ -48,8 +62,25 @@ const qs = (params: Record<string, string | number | undefined | null>) => {
   return s ? `?${s}` : ''
 }
 
+export function apiErrorMessage(error: unknown, fallback: string): string | null {
+  if (error instanceof ApiError) return error.message
+  if (error) return fallback
+  return null
+}
+
 export const api = {
-  health: () => request<{ ok: boolean; version: string }>('/health'),
+  login: (token: string) =>
+    request<{ ok: boolean }>('/auth', { method: 'POST', body: JSON.stringify({ token }) }),
+
+  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+
+  status: () => request<ServerStatus>('/status'),
+
+  backup: () =>
+    request<{ ok: boolean; backup: { dir: string; id: string; copied: { config: boolean; store: boolean } } }>(
+      '/backup',
+      { method: 'POST' }
+    ),
 
   trending: (page = 1, window: 'day' | 'week' = 'week') =>
     request<CatalogPage>(`/catalog/trending${qs({ page, window })}`),
@@ -62,9 +93,19 @@ export const api = {
   discover: (params: {
     type?: MediaType
     genre?: number | string
+    keywords?: string
+    withoutGenre?: number | string
+    withoutKeywords?: string
+    language?: string
+    runtimeLte?: number | string
+    runtimeGte?: number | string
     year?: number | string
     sort?: string
     page?: number
+    rating?: number | string
+    country?: string
+    from?: string
+    to?: string
   }) => request<CatalogPage>(`/catalog/discover${qs(params)}`),
 
   genres: (type: MediaType = 'movie') =>
@@ -73,11 +114,26 @@ export const api = {
   details: (type: MediaType, id: number | string) =>
     request<TitleDetails>(`/catalog/${type}/${id}`),
 
+  seasonEpisodes: (id: number | string, season: number) =>
+    request<SeasonEpisodes>(`/catalog/tv/${id}/season/${season}`),
+
   sources: () => request<{ sources: SourceDescriptor[] }>('/sources'),
 
-  searchSources: (params: { query: string; year?: number | null; type?: MediaType }) =>
+  searchSources: (params: {
+    query: string
+    original?: string | null
+    year?: number | null
+    type?: MediaType
+    imdbId?: string | null
+  }) =>
     request<{ results: SourceResult[]; errors: { source: string; message: string }[] }>(
-      `/sources/search${qs({ query: params.query, year: params.year ?? undefined, type: params.type })}`
+      `/sources/search${qs({
+        query: params.query,
+        original: params.original ?? undefined,
+        year: params.year ?? undefined,
+        type: params.type,
+        imdbId: params.imdbId ?? undefined
+      })}`
     ),
 
   torrents: () => request<{ torrents: TorrentInfo[] }>('/torrents'),
@@ -85,15 +141,30 @@ export const api = {
   torrent: (infoHash: string) => request<{ torrent: TorrentInfo }>(`/torrents/${infoHash}`),
 
   addTorrent: (torrentId: string, meta?: Record<string, unknown>) =>
-    request<{ torrent: TorrentInfo }>('/torrents', {
+    request<{ torrent: TorrentInfo; warning?: string | null }>('/torrents', {
       method: 'POST',
       body: JSON.stringify({ torrentId, meta })
+    }),
+
+  addTorrentFile: (torrentFile: string, meta?: Record<string, unknown>) =>
+    request<{ torrent: TorrentInfo; warning?: string | null }>('/torrents', {
+      method: 'POST',
+      body: JSON.stringify({ torrentFile, meta })
     }),
 
   selectFile: (infoHash: string, fileIndex: number) =>
     request<{ torrent: TorrentInfo }>(`/torrents/${infoHash}/select`, {
       method: 'POST',
       body: JSON.stringify({ fileIndex })
+    }),
+
+  setCursor: (
+    infoHash: string,
+    body: { fileIndex: number; position: number; duration: number }
+  ) =>
+    request<{ torrent: TorrentInfo }>(`/torrents/${infoHash}/cursor`, {
+      method: 'POST',
+      body: JSON.stringify(body)
     }),
 
   pauseTorrent: (infoHash: string) =>
@@ -120,8 +191,21 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(entry)
     }),
-  removeHistory: (key: string) =>
-    request<{ ok: boolean }>(`/history/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+  searchSubtitles: (params: {
+    imdbId: string
+    type?: MediaType | null
+    season?: number | null
+    episode?: number | null
+  }) =>
+    request<{ items: OnlineSubtitle[] }>(
+      `/subtitles/search${qs({
+        imdbId: params.imdbId,
+        type: params.type ?? undefined,
+        season: params.season ?? undefined,
+        episode: params.episode ?? undefined
+      })}`
+    ),
 
   config: () => request<{ config: AppConfig }>('/config'),
   saveConfig: (patch: Record<string, unknown>) =>
@@ -130,6 +214,47 @@ export const api = {
     request<{ ok: boolean; error?: string }>('/config/test-tmdb', {
       method: 'POST',
       body: JSON.stringify({ apiKey })
+    }),
+
+  testJackett: (body?: { url?: string; apiKey?: string }) =>
+    request<{ ok: boolean; error?: string; message?: string; indexerCount?: number; configuredCount?: number }>(
+      '/config/test-jackett',
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    ),
+
+  testRutor: (body?: { url?: string }) =>
+    request<{ ok: boolean; error?: string; message?: string; url?: string }>(
+      '/config/test-rutor',
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    ),
+
+  detectJackett: () =>
+    request<{ ok: boolean; error?: string; url?: string; source?: string; config?: AppConfig }>(
+      '/config/detect-jackett',
+      { method: 'POST', body: JSON.stringify({}) }
+    ),
+
+  notices: () => request<{ items: AppNotice[] }>('/notices'),
+  markNoticesRead: (id?: string) =>
+    request<{ items: AppNotice[] }>('/notices/read', {
+      method: 'POST',
+      body: JSON.stringify({ id })
+    }),
+  removeNotice: (id: string) => request<{ ok: boolean }>(`/notices/${id}`, { method: 'DELETE' }),
+  clearNotices: () => request<{ ok: boolean }>('/notices', { method: 'DELETE' }),
+
+  subscriptions: () => request<{ items: LibraryItem[] }>('/subscriptions'),
+  addSubscription: (item: LibraryItem) =>
+    request<{ item: LibraryItem }>('/subscriptions', { method: 'POST', body: JSON.stringify(item) }),
+  removeSubscription: (id: number | string) =>
+    request<{ ok: boolean }>(`/subscriptions/${id}`, { method: 'DELETE' }),
+
+  metrics: () =>
+    request<{ enabled: boolean; totals: Record<string, number>; items: MetricEvent[] }>('/metrics'),
+  trackMetric: (name: string, extra?: Record<string, unknown>) =>
+    request<{ ok?: boolean; skipped?: boolean; item?: MetricEvent }>('/metrics', {
+      method: 'POST',
+      body: JSON.stringify({ name, extra })
     })
 }
 
@@ -141,3 +266,6 @@ export const transcodeUrl = (infoHash: string, fileIndex: number, seconds = 0) =
 
 export const subtitleUrl = (infoHash: string, fileIndex: number) =>
   `${API_BASE}/subtitles/${infoHash}/${fileIndex}.vtt`
+
+export const onlineSubtitleUrl = (url: string) =>
+  `${API_BASE}/subtitles/online.vtt?url=${encodeURIComponent(url)}`

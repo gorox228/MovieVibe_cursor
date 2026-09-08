@@ -4,14 +4,21 @@
   "private": true,
   "description": "Electron-оболочка MovieVibe",
   "author": "MovieVibe",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gorox228/MovieVibe_cursor.git"
+  },
   "type": "module",
   "main": "src/main.js",
   "scripts": {
     "dev": "electron .",
-    "dist": "electron-builder"
+    "predist": "node scripts/stage-ffmpeg.mjs",
+    "dist": "electron-builder --publish never"
   },
   "dependencies": {
-    "@movievibe/server": "*"
+    "@movievibe/server": "*",
+    "electron-updater": "^6.8.9",
+    "ffmpeg-static": "^5.3.0"
   },
   "devDependencies": {
     "electron": "36.9.5",
@@ -29,47 +36,94 @@
       "name": "movievibe"
     },
     "directories": {
+      "buildResources": "resources",
       "output": "../../release"
     },
+    "icon": "icon.png",
     "files": [
       "src/**/*",
       "package.json",
       {
+        "from": "../shared",
+        "to": "node_modules/@movievibe/shared",
+        "filter": [
+          "src/**",
+          "package.json"
+        ]
+      },
+      {
         "from": "../server",
         "to": "node_modules/@movievibe/server",
-        "filter": ["src/**", "package.json"]
+        "filter": [
+          "src/**",
+          "package.json"
+        ]
       }
     ],
     "extraResources": [
       {
         "from": "../web/dist",
         "to": "web/dist"
+      },
+      {
+        "from": "resources/ffmpeg",
+        "to": "ffmpeg"
+      },
+      {
+        "from": "resources/icon.ico",
+        "to": "icon.ico"
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
       }
     ],
     "asarUnpack": [
       "**/*.node",
-      "**/node_modules/@movievibe/server/**"
+      "**/node_modules/@movievibe/server/**",
+      "**/node_modules/@movievibe/shared/**"
     ],
     "win": {
+      "icon": "icon.ico",
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
-      ]
+      ],
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "mac": {
-      "target": ["dmg"],
-      "category": "public.app-category.entertainment"
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment",
+      "artifactName": "${productName}-${version}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
     },
     "linux": {
-      "target": ["AppImage"],
-      "category": "AudioVideo"
+      "target": [
+        "AppImage"
+      ],
+      "category": "AudioVideo",
+      "artifactName": "${productName}-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
+      "license": "resources/license.txt",
+      "installerIcon": "icon.ico",
+      "uninstallerIcon": "icon.ico",
+      "artifactName": "${productName}-Setup-${version}.${ext}",
+      "include": "resources/installer.nsh"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "gorox228",
+      "repo": "MovieVibe_cursor"
     }
   }
 }

@@ -10,6 +10,8 @@ export default defineConfig({
   // Приложение упаковывается в Electron и грузится с file://, поэтому пути относительные.
   base: './',
   server: {
+    // Electron loads http://127.0.0.1:5173 — bind IPv4 explicitly (localhost may be ::1 only).
+    host: '127.0.0.1',
     port: 5173,
     strictPort: true,
     proxy: {

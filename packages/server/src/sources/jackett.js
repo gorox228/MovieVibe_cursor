@@ -1,8 +1,26 @@
 import { parseRelease } from './parse.js'
 import { getConfig } from '../config.js'
 
-// Jackett — прокси к трекерам, который пользователь поднимает и настраивает сам.
-// Приложение не содержит встроенных индексеров: какие подключать, решает пользователь.
+function mapJackettResult(item) {
+  const torrentId = item.MagnetUri || item.Link
+  if (!torrentId) return null
+  return {
+    id: `jackett:${item.Guid || torrentId}`,
+    source: 'jackett',
+    sourceName: item.Tracker || 'Jackett',
+    title: item.Title || '',
+    torrentId,
+    size: item.Size || null,
+    seeders: item.Seeders ?? null,
+    leechers: item.Peers != null && item.Seeders != null ? Math.max(item.Peers - item.Seeders, 0) : item.Peers ?? null,
+    downloads: item.Grabs || 0,
+    year: null,
+    publishedAt: item.PublishDate || null,
+    ...parseRelease(item.Title || '')
+  }
+}
+
+// Jackett — опциональный прокси к дополнительным трекерам, который пользователь поднимает сам.
 export const jackettSource = {
   id: 'jackett',
   name: 'Jackett',
@@ -14,15 +32,17 @@ export const jackettSource = {
     return Boolean(jackett?.enabled && jackett.url && jackett.apiKey)
   },
 
-  async search({ query, type, signal }) {
+  async search({ query, original, type, signal }) {
     const { jackett } = getConfig().sources
     if (!this.isConfigured()) return []
+    const q = String(original || query || '').trim()
+    if (!q) return []
 
     const base = jackett.url.replace(/\/+$/, '')
     const indexers = jackett.indexers?.trim() || 'all'
     const url = new URL(`${base}/api/v2.0/indexers/${indexers}/results`)
     url.searchParams.set('apikey', jackett.apiKey)
-    url.searchParams.set('Query', query)
+    url.searchParams.set('Query', q)
     // 2000 — фильмы, 5000 — сериалы по классификации Torznab
     url.searchParams.append('Category[]', type === 'tv' ? '5000' : '2000')
 
@@ -30,25 +50,15 @@ export const jackettSource = {
     if (!response.ok) throw new Error(`Jackett ответил ${response.status}`)
     const data = await response.json()
 
-    return (data.Results || [])
-      .map((item) => {
-        const torrentId = item.MagnetUri || item.Link
-        if (!torrentId) return null
-        return {
-          id: `jackett:${item.Guid || torrentId}`,
-          source: 'jackett',
-          sourceName: item.Tracker || 'Jackett',
-          title: item.Title || '',
-          torrentId,
-          size: item.Size || null,
-          seeders: item.Seeders ?? null,
-          leechers: item.Peers != null && item.Seeders != null ? item.Peers - item.Seeders : null,
-          downloads: item.Grabs || 0,
-          year: null,
-          publishedAt: item.PublishDate || null,
-          ...parseRelease(item.Title || '')
-        }
-      })
-      .filter(Boolean)
+    const mapped = (data.Results || []).map(mapJackettResult).filter(Boolean)
+
+    if (mapped.length > 0) return mapped
+
+    // Некоторые индексеры игнорируют Category[] — повторяем без фильтра.
+    url.searchParams.delete('Category[]')
+    const fallback = await fetch(url, { signal, headers: { accept: 'application/json' } })
+    if (!fallback.ok) return mapped
+    const extra = await fallback.json()
+    return (extra.Results || []).map(mapJackettResult).filter(Boolean)
   }
 }

@@ -18,3 +18,21 @@ export function ensureDirs() {
     fs.mkdirSync(dir, { recursive: true })
   }
 }
+
+export function ensureDownloadDir(dir) {
+  const raw = String(dir || '').trim()
+  if (!raw) throw new Error('путь пустой')
+  const resolved = path.resolve(raw)
+  try {
+    fs.mkdirSync(resolved, { recursive: true })
+    const stat = fs.statSync(resolved)
+    if (!stat.isDirectory()) throw new Error('указанный путь не является папкой')
+    fs.accessSync(resolved, fs.constants.W_OK)
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM') {
+      throw new Error(`не удалось создать или записать в «${resolved}»`)
+    }
+    throw err
+  }
+  return resolved
+}

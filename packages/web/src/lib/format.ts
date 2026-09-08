@@ -14,7 +14,7 @@ export const formatSpeed = (bytesPerSecond: number) =>
   bytesPerSecond > 0 ? `${formatBytes(bytesPerSecond)}/с` : '0 Б/с'
 
 export function formatDuration(seconds: number | null | undefined): string {
-  if (!seconds || !Number.isFinite(seconds) || seconds < 0) return '--:--'
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return '--:--'
   const total = Math.floor(seconds)
   const h = Math.floor(total / 3600)
   const m = Math.floor((total % 3600) / 60)

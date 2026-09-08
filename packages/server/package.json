@@ -9,9 +9,11 @@
     "start": "node src/index.js"
   },
   "dependencies": {
+    "@movievibe/shared": "*",
     "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^4.21.2",
+    "undici": "^6.28.0",
     "webtorrent": "^3.0.21"
   }
 }

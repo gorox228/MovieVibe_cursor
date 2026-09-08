@@ -1,12 +1,18 @@
 import { createRequire } from 'node:module'
+import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { fork } from 'node:child_process'
-import { app, BrowserWindow, dialog, shell } from 'electron'
+import { app, BrowserWindow, Notification, dialog, ipcMain, nativeImage, shell } from 'electron'
 
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
 const isDev = !app.isPackaged
+const APP_USER_MODEL_ID = 'app.movievibe.desktop'
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID)
+}
 
 let mainWindow = null
 let serverProcess = null
@@ -24,6 +30,19 @@ function resolveWebDist() {
   return path.resolve(here, '../../web/dist')
 }
 
+function resolveFfmpegPath() {
+  const name = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
+  const candidates = [
+    process.env.FFMPEG_PATH,
+    app.isPackaged ? path.join(process.resourcesPath, 'ffmpeg', name) : null,
+    path.join(here, '../resources/ffmpeg', name)
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return process.env.FFMPEG_PATH || 'ffmpeg'
+}
+
 function startServer() {
   return new Promise((resolve, reject) => {
     const serverEntry = resolveServerEntry()
@@ -32,25 +51,11 @@ function startServer() {
       ELECTRON_RUN_AS_NODE: '1',
       HOST: '127.0.0.1',
       PORT: '0',
+      FFMPEG_PATH: resolveFfmpegPath(),
       MOVIEVIBE_DATA_DIR: app.getPath('userData'),
       MOVIEVIBE_DOWNLOAD_DIR: path.join(app.getPath('userData'), 'downloads'),
       MOVIEVIBE_WEB_DIST: resolveWebDist()
     }
-
-    // #region agent log
-    fetch('http://127.0.0.1:7674/ingest/bac076b0-5207-439c-9204-e51d25c33227', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'eafd7f' },
-      body: JSON.stringify({
-        sessionId: 'eafd7f',
-        hypothesisId: 'A',
-        location: 'packages/desktop/src/main.js:startServer',
-        message: 'fork server',
-        data: { serverEntry, packaged: app.isPackaged, webDist: env.MOVIEVIBE_WEB_DIST },
-        timestamp: Date.now()
-      })
-    }).catch(() => {})
-    // #endregion
 
     const child = fork(serverEntry, [], {
       execPath: process.execPath,
@@ -72,22 +77,7 @@ function startServer() {
       const match = text.match(/MOVIEVIBE_READY (\d+)/)
       if (match && !settled) {
         settled = true
-        const port = Number(match[1])
-        // #region agent log
-        fetch('http://127.0.0.1:7674/ingest/bac076b0-5207-439c-9204-e51d25c33227', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': 'eafd7f' },
-          body: JSON.stringify({
-            sessionId: 'eafd7f',
-            hypothesisId: 'B',
-            location: 'packages/desktop/src/main.js:onReady',
-            message: 'server ready',
-            data: { port },
-            timestamp: Date.now()
-          })
-        }).catch(() => {})
-        // #endregion
-        resolve(port)
+        resolve(Number(match[1]))
       }
     }
 
@@ -122,7 +112,78 @@ async function stopServer() {
   })
 }
 
-function createWindow() {
+function resolveAppIcon() {
+  const names = process.platform === 'win32' ? ['icon.ico', 'icon.png'] : ['icon.png', 'icon.ico']
+  const dirs = [
+    app.isPackaged ? process.resourcesPath : null,
+    path.join(here, '../resources')
+  ].filter(Boolean)
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name)
+      if (fs.existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
+}
+
+function quoteWinPath(value) {
+  return `"${String(value).replaceAll('"', '\\"')}"`
+}
+
+function loadAppIconImage(iconPath) {
+  if (!iconPath) return undefined
+  const image = nativeImage.createFromPath(iconPath)
+  return image.isEmpty() ? undefined : image
+}
+
+function ensureWindowsStartMenuShortcut(iconPath) {
+  if (process.platform !== 'win32' || !iconPath) return
+  const programs = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs')
+  fs.mkdirSync(programs, { recursive: true })
+  const lnk = path.join(programs, 'MovieVibe.lnk')
+  const details = {
+    target: process.execPath,
+    cwd: app.isPackaged ? path.dirname(process.execPath) : app.getAppPath(),
+    args: app.isPackaged ? '' : quoteWinPath(app.getAppPath()),
+    description: 'MovieVibe',
+    icon: iconPath,
+    iconIndex: 0,
+    appUserModelId: APP_USER_MODEL_ID
+  }
+  try {
+    const operation = fs.existsSync(lnk) ? 'update' : 'create'
+    const ok = shell.writeShortcutLink(lnk, operation, details)
+    if (!ok) shell.writeShortcutLink(lnk, 'replace', details)
+  } catch (err) {
+    console.warn('[movievibe] shortcut', err instanceof Error ? err.message : err)
+  }
+}
+
+function applyWindowIcon(win, iconPath) {
+  const image = loadAppIconImage(iconPath)
+  if (image) {
+    win.setIcon(image)
+    if (process.platform === 'darwin' && app.dock) app.dock.setIcon(image)
+  }
+  if (process.platform !== 'win32' || !iconPath) return
+  try {
+    win.setAppDetails({
+      appId: APP_USER_MODEL_ID,
+      appIconPath: iconPath,
+      appIconIndex: 0,
+      relaunchDisplayName: 'MovieVibe',
+      relaunchCommand: app.isPackaged
+        ? quoteWinPath(process.execPath)
+        : `${quoteWinPath(process.execPath)} ${quoteWinPath(app.getAppPath())}`
+    })
+  } catch (err) {
+    console.warn('[movievibe] setAppDetails', err instanceof Error ? err.message : err)
+  }
+}
+
+function createWindow(iconPath) {
+  const iconImage = loadAppIconImage(iconPath)
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -131,6 +192,7 @@ function createWindow() {
     backgroundColor: '#121212',
     autoHideMenuBar: true,
     show: false,
+    icon: iconImage || iconPath,
     webPreferences: {
       preload: path.join(here, 'preload.js'),
       contextIsolation: true,
@@ -138,6 +200,8 @@ function createWindow() {
       sandbox: true
     }
   })
+
+  applyWindowIcon(win, iconPath)
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url)
@@ -163,6 +227,21 @@ async function loadApp(win) {
   await win.loadURL(`http://127.0.0.1:${port}`)
 }
 
+async function setupAutoUpdate() {
+  if (isDev) return
+  try {
+    const { autoUpdater } = await import('electron-updater')
+    autoUpdater.autoDownload = true
+    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.on('error', (err) => {
+      console.warn('[movievibe] update', err instanceof Error ? err.message : err)
+    })
+    await autoUpdater.checkForUpdatesAndNotify()
+  } catch (err) {
+    console.warn('[movievibe] auto-update недоступен', err instanceof Error ? err.message : err)
+  }
+}
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
@@ -174,9 +253,28 @@ if (!gotLock) {
   })
 
   app.whenReady().then(async () => {
-    mainWindow = createWindow()
+    ipcMain.on('desktop-notify', (_event, payload) => {
+      if (!Notification.isSupported()) return
+      const title = payload?.title || 'MovieVibe'
+      const body = payload?.body || ''
+      new Notification({ title, body }).show()
+    })
+    ipcMain.handle('select-download-dir', async (event, currentPath) => {
+      const win = BrowserWindow.fromWebContents(event.sender) || mainWindow
+      const result = await dialog.showOpenDialog(win, {
+        title: 'Папка загрузок MovieVibe',
+        defaultPath: typeof currentPath === 'string' && currentPath.trim() ? currentPath : undefined,
+        properties: ['openDirectory', 'createDirectory']
+      })
+      if (result.canceled || !result.filePaths[0]) return null
+      return result.filePaths[0]
+    })
+    const iconPath = resolveAppIcon()
+    ensureWindowsStartMenuShortcut(iconPath)
+    mainWindow = createWindow(iconPath)
     try {
       await loadApp(mainWindow)
+      setupAutoUpdate()
     } catch (error) {
       dialog.showErrorBox('MovieVibe', error instanceof Error ? error.message : String(error))
       app.quit()
@@ -185,7 +283,9 @@ if (!gotLock) {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      mainWindow = createWindow()
+      const iconPath = resolveAppIcon()
+      ensureWindowsStartMenuShortcut(iconPath)
+      mainWindow = createWindow(iconPath)
       loadApp(mainWindow).catch((error) => {
         dialog.showErrorBox('MovieVibe', error instanceof Error ? error.message : String(error))
       })

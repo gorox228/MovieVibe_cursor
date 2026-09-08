@@ -2,7 +2,9 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { Router } from 'express'
 import { findTorrent, selectOnly } from '../torrent/engine.js'
+import { ffmpegBin } from '../ffmpeg.js'
 import { toVtt } from '../subtitles.js'
+import { fetchOnlineSubtitleVtt, searchOnlineSubtitles } from '../subtitles-online.js'
 
 const MIME = {
   '.mp4': 'video/mp4',
@@ -40,7 +42,14 @@ router.get('/stream/:infoHash/:fileIndex', (req, res) => {
   if (!resolved) return
   const { torrent, file, index } = resolved
 
-  selectOnly(torrent, index)
+  const startHint = (() => {
+    const range = req.headers.range
+    if (!range) return 0
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim())
+    if (!match || match[1] === '') return 0
+    return Number(match[1]) || 0
+  })()
+  selectOnly(torrent, index, { byteOffset: startHint })
 
   const total = file.length
   const range = req.headers.range
@@ -102,6 +111,7 @@ router.get('/transcode/:infoHash/:fileIndex', (req, res) => {
   const seek = Math.max(0, Number(req.query.t) || 0)
   const port = req.socket.localPort
   const source = `http://127.0.0.1:${port}/api/stream/${req.params.infoHash}/${index}`
+  const transcodeVideo = req.query.video === 'h264'
 
   const args = [
     '-hide_banner',
@@ -110,7 +120,9 @@ router.get('/transcode/:infoHash/:fileIndex', (req, res) => {
     '-i', source,
     '-map', '0:v:0',
     '-map', '0:a:0?',
-    '-c:v', 'copy',
+    ...(transcodeVideo
+      ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', '-g', '48']
+      : ['-c:v', 'copy']),
     '-c:a', 'aac',
     '-ac', '2',
     '-b:a', '192k',
@@ -119,7 +131,7 @@ router.get('/transcode/:infoHash/:fileIndex', (req, res) => {
     'pipe:1'
   ]
 
-  const ffmpeg = spawn(process.env.FFMPEG_PATH || 'ffmpeg', args, {
+  const ffmpeg = spawn(ffmpegBin(), args, {
     stdio: ['ignore', 'pipe', 'pipe']
   })
 
@@ -156,6 +168,30 @@ router.get('/transcode/:infoHash/:fileIndex', (req, res) => {
 
   res.on('close', () => ffmpeg.kill('SIGKILL'))
   ffmpeg.stdout.pipe(res)
+})
+
+router.get('/subtitles/search', async (req, res) => {
+  try {
+    const items = await searchOnlineSubtitles({
+      imdbId: req.query.imdbId,
+      type: req.query.type,
+      season: req.query.season != null && req.query.season !== '' ? Number(req.query.season) : null,
+      episode: req.query.episode != null && req.query.episode !== '' ? Number(req.query.episode) : null
+    })
+    res.json({ items })
+  } catch (err) {
+    res.status(err.status || 502).json({ error: err.message || 'Не удалось найти субтитры' })
+  }
+})
+
+router.get('/subtitles/online.vtt', async (req, res) => {
+  try {
+    const url = String(req.query.url || '')
+    const vtt = await fetchOnlineSubtitleVtt(url)
+    res.set({ 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }).send(vtt)
+  } catch (err) {
+    res.status(err.status || 502).json({ error: err.message || 'Не удалось скачать субтитры' })
+  }
 })
 
 router.get('/subtitles/:infoHash/:fileIndex.vtt', async (req, res) => {
